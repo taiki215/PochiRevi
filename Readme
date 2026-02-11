@@ -1,0 +1,52 @@
+ポチレビ for Googleマップ (PochiRevi)
+
+「ポチレビ」は、飲食店のクチコミを「書く」のではなく「選ぶ」ことで作成できる、Googleマップ投稿支援AIツールです。
+
+概要
+
+文章を書くのが面倒なユーザーでも、「食事」「サービス」「雰囲気」の3つの評価軸 を5段階で評価するだけで、AIが自然なクチコミの下書きを生成します。
+
+評価に基づくドラフト生成: ★の数に応じて、賞賛〜改善要望まで適切なトーンでレビュー文章の下書きを作成。
+
+言い換えパレット: 「美味しい」→「絶品」「至高の味」など、文脈に合った語彙に変更可能。
+
+安心のコンプライアンス: 架空のエピソードを捏造しない「事実ベース」の設計。
+
+ライセンス
+
+本ソフトウェアは MIT License の下で公開されています。
+
+MIT License
+
+Copyright (c) 2026 PochiRevi Project
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+クレジット表記について（お願い）
+
+本ソフトウェアを利用・改変して公開される際は、可能な限りアプリケーション内の見える場所（フッター等）に以下のクレジット表記を残していただけると幸いです。
+（※これはライセンス上の義務ではありませんが、プロジェクトの応援として推奨しています）
+
+Powered by Gemini 3 / © PochiRevi Project
+
+免責事項
+
+生成コンテンツの責任: 本アプリはAIを用いて文章の「下書き」を作成しますが、最終的な投稿内容の正確性と責任は利用者に帰属します。投稿前に必ず内容を確認してください。
+
+規約の遵守: Googleマップへの投稿にあたっては、Googleの「マップユーザーの投稿コンテンツに関するポリシー」を遵守してください。実体験に基づかない投稿（捏造）は禁止されています。
