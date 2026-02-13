@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ポチレビ for Googleマップ - かんたんクチコミ作成</title>
+    <meta name="description" content="飲食店レビューの下書きを「ポチポチ」選ぶだけで作成できるクチコミ支援ツールです。星評価に応じたキーワードをタップし、好みの文体（標準・ノリノリ・食通）を選ぶだけで下書きが完成。ボタン一つでコピーし、そのままGoogleマップへ遷移して投稿できます。書くほどランクが上がる履歴機能付きで、面倒なクチコミ投稿のハードルを下げて、お店のレビュー数増加に寄与し、飲食業界の品質底上げを実現します。">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts (Noto Sans JP) -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+
+    <style>
+        body {
+            font-family: 'Noto Sans JP', sans-serif;
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* 鼓動アニメーション */
+        @keyframes heartbeat {
+            0% { transform: scale(1); box-shadow: 0 4px 6px -1px rgba(79, 70, 229, 0.2); }
+            50% { transform: scale(1.02); box-shadow: 0 10px 15px -3px rgba(79, 70, 229, 0.3); }
+            100% { transform: scale(1); box-shadow: 0 4px 6px -1px rgba(79, 70, 229, 0.2); }
+        }
+        .kb-heartbeat {
+            animation: heartbeat 2.5s infinite ease-in-out;
+        }
+
+        /* フェードイン */
+        .fade-in { animation: fadeIn 0.3s ease-in-out; }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(5px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* スライドダウン */
+        .slide-down { animation: slideDown 0.5s ease-out forwards; }
+        @keyframes slideDown {
+            from { opacity: 0; transform: translateY(-10px); max-height: 0; }
+            to { opacity: 1; transform: translateY(0); max-height: 3000px; }
+        }
+
+        /* トースト通知 */
+        .toast-enter { transform: translateY(-100%); opacity: 0; }
+        .toast-enter-active { transform: translateY(0); opacity: 1; transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+        .toast-exit-active { transform: translateY(-150%); opacity: 0; transition: all 0.3s ease-in; }
+
+        /* ローディングスピナー */
+        .spinner {
+            border: 3px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            border-top: 3px solid #ffffff;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        /* モーダルオーバーレイ */
+        #history-modal { backdrop-filter: blur(4px); }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-700 min-h-screen flex flex-col safe-area-inset-bottom overflow-x-hidden">
+
+    <!-- トースト通知エリア -->
+    <div id="toast-container" class="fixed top-4 left-0 right-0 z-50 flex justify-center pointer-events-none px-4"></div>
+
+    <!-- 履歴モーダル (初期非表示) -->
+    <div id="history-modal" class="fixed inset-0 z-50 bg-slate-900/50 hidden items-center justify-center p-4 fade-in" onclick="closeHistory()">
+        <div class="bg-white w-full max-w-sm rounded-2xl shadow-2xl max-h-[80vh] flex flex-col" onclick="event.stopPropagation()">
+            <div class="p-4 border-b border-slate-100 flex justify-between items-center bg-indigo-50 rounded-t-2xl">
+                <h3 class="font-bold text-indigo-900 flex items-center gap-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    作成履歴
+                </h3>
+                <button onclick="closeHistory()" class="text-slate-400 hover:text-slate-600 bg-white rounded-full p-1 shadow-sm">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+            </div>
+            <div id="history-list" class="overflow-y-auto p-4 space-y-3 flex-grow bg-slate-50">
+                <!-- JSで履歴リストを生成 -->
+                <div class="text-center text-slate-400 text-sm py-8">履歴はありません</div>
+            </div>
+            <div class="p-3 text-center text-xs text-slate-400 border-t border-slate-100 bg-white rounded-b-2xl">
+                タップするとGoogleマップを開きます
+            </div>
+        </div>
+    </div>
+
+    <!-- ====================
+         A. トップ画面（検索）
+         ==================== -->
+    <div id="screen-search" class="flex-grow flex flex-col items-center justify-center p-6 w-full transition-opacity duration-300">
+        <div class="mb-10 text-center">
+            <div class="flex items-center justify-center gap-3 mb-2">
+                <!-- 大きなロゴ -->
+                <div class="bg-indigo-600 w-20 h-20 rounded-2xl flex items-center justify-center shadow-lg relative">
+                    <svg class="text-white w-10 h-10 transform" style="transform: rotate(45deg) translate(-2px, 2px);" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M14.017 21L14.017 18C14.017 16.8954 13.1216 16 12.0171 16H9.01714C7.91257 16 7.01714 15.1046 7.01714 14V11H5.01714V14C5.01714 16.2091 6.80801 18 9.01714 18H12.0171V21H14.017Z" opacity="0"/>
+                        <path fill-rule="evenodd" clip-rule="evenodd" d="M12.75 3a1.5 1.5 0 0 0-1.5 1.5v9.33l-2.92-2.19a1.5 1.5 0 0 0-2.1.28l-.34.46a1.5 1.5 0 0 0 .28 2.08l5.22 3.92a3 3 0 0 0 1.84.62h5.02a2.5 2.5 0 0 0 2.5-2.5v-4.5a2.5 2.5 0 0 0-2.5-2.5h-3v-5A1.5 1.5 0 0 0 12.75 3z" />
+                    </svg>
+                    <svg class="text-amber-400 w-6 h-6 absolute top-2 right-2 fill-amber-400" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                        <path d="M12 2.5l2.5 5 5 2.5-5 2.5-2.5 5-2.5-5-5-2.5 5-2.5z"/>
+                    </svg>
+                </div>
+                <div><h1 class="text-4xl font-bold text-indigo-900 tracking-tight">ポチレビ</h1></div>
+            </div>
+            <p class="text-indigo-500 font-bold text-sm tracking-widest">for Googleマップ</p>
+        </div>
+
+        <div class="bg-white p-2 rounded-2xl shadow-xl w-full max-w-md border border-slate-100 flex items-center transform transition-transform hover:scale-[1.01]">
+            <input type="text" id="shop-name-input" class="flex-grow p-4 bg-transparent outline-none text-lg text-slate-700 placeholder-slate-400 min-w-0" placeholder="店名 (地名) を入力..." enterkeyhint="search" onkeypress="handleEnter(event)">
+            <button type="button" onclick="startReview()" class="flex-shrink-0 bg-indigo-600 active:bg-indigo-800 text-white p-4 rounded-xl shadow-md transition-all active:scale-95 ml-2 group">
+                <svg class="w-6 h-6 group-hover:scale-110 transition-transform" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            </button>
+        </div>
+        <p class="mt-8 text-slate-400 text-sm text-center px-4">あなたの「美味しい」を、<br>次の誰かのために。</p>
+    </div>
+
+    <!-- ====================
+         B. レビュー作成画面
+         ==================== -->
+    <div id="screen-create" class="hidden flex-grow flex-col max-w-2xl mx-auto w-full bg-white shadow-2xl min-h-screen sm:min-h-0 sm:my-8 sm:rounded-3xl fade-in overflow-hidden relative">
+        
+        <header class="bg-white/95 backdrop-blur-sm sticky top-0 z-20 border-b border-slate-100 px-4 py-3 flex items-center justify-between h-16 shadow-sm">
+            <div class="flex items-center gap-2 cursor-pointer active:opacity-60 transition-opacity" onclick="goBack()">
+                <!-- 小さいヘッダーロゴ（位置調整済み） -->
+                <div class="bg-indigo-600 w-8 h-8 rounded-lg flex items-center justify-center relative flex-shrink-0">
+                    <svg class="text-white w-4 h-4" style="transform: rotate(45deg) translate(-1px, 1px);" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
+                        <path fill-rule="evenodd" clip-rule="evenodd" d="M12.75 3a1.5 1.5 0 0 0-1.5 1.5v9.33l-2.92-2.19a1.5 1.5 0 0 0-2.1.28l-.34.46a1.5 1.5 0 0 0 .28 2.08l5.22 3.92a3 3 0 0 0 1.84.62h5.02a2.5 2.5 0 0 0 2.5-2.5v-4.5a2.5 2.5 0 0 0-2.5-2.5h-3v-5A1.5 1.5 0 0 0 12.75 3z" />
+                    </svg>
+                    <!-- キラキラを枠内に収める調整 -->
+                    <svg class="text-amber-400 w-2.5 h-2.5 absolute top-0.5 right-0.5 fill-amber-400" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                        <path d="M12 2.5l2.5 5 5 2.5-5 2.5-2.5 5-2.5-5-5-2.5 5-2.5z"/>
+                    </svg>
+                </div>
+                <span class="font-bold text-indigo-900 text-lg">ポチレビ</span>
+            </div>
+            <h2 id="target-shop-name" class="font-bold text-slate-600 truncate pl-4 text-right text-sm sm:text-base">お店の名前</h2>
+        </header>
+
+        <main class="flex-grow p-5 space-y-8 overflow-y-auto pb-40">
+            <!-- 1. 評価 & タグ選択 -->
+            <section class="space-y-6">
+                <div class="flex justify-between items-end">
+                    <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider">Step 1: 評価 & ポチポチ</h3>
+                    <span id="tag-count" class="text-xs text-indigo-600 font-bold bg-indigo-50 px-2 py-1 rounded-full">0個</span>
+                </div>
+                <div class="bg-slate-50 p-2 rounded-2xl border border-slate-100 shadow-sm" id="rating-container">
+                    <!-- JSで生成 -->
+                </div>
+            </section>
+
+            <!-- 2. スタイル & 生成 -->
+            <section class="space-y-5 pt-6 border-t border-slate-100">
+                <div class="flex justify-between items-center mb-1">
+                    <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider">Step 2: クチコミ文を作成</h3>
+                </div>
+
+                <!-- 文体選択 -->
+                <div class="grid grid-cols-3 gap-3">
+                    <label class="cursor-pointer">
+                        <input type="radio" name="tone" value="standard" class="peer sr-only" checked>
+                        <div class="flex flex-col items-center justify-center p-3 bg-white border-2 border-slate-200 rounded-xl transition-all peer-checked:border-indigo-500 peer-checked:bg-indigo-50 peer-checked:text-indigo-700 hover:bg-slate-50">
+                            <span class="text-2xl mb-1">📝</span>
+                            <span class="text-xs font-bold">標準</span>
+                        </div>
+                    </label>
+                    <label class="cursor-pointer">
+                        <input type="radio" name="tone" value="emotional" class="peer sr-only">
+                        <div class="flex flex-col items-center justify-center p-3 bg-white border-2 border-slate-200 rounded-xl transition-all peer-checked:border-amber-500 peer-checked:bg-amber-50 peer-checked:text-amber-700 hover:bg-slate-50">
+                            <span class="text-2xl mb-1">😆</span>
+                            <span class="text-xs font-bold">ノリノリ</span>
+                        </div>
+                    </label>
+                    <label class="cursor-pointer">
+                        <input type="radio" name="tone" value="expert" class="peer sr-only">
+                        <div class="flex flex-col items-center justify-center p-3 bg-white border-2 border-slate-200 rounded-xl transition-all peer-checked:border-slate-600 peer-checked:bg-slate-100 peer-checked:text-slate-800 hover:bg-slate-50">
+                            <span class="text-2xl mb-1">🧐</span>
+                            <span class="text-xs font-bold">食通風</span>
+                        </div>
+                    </label>
+                </div>
+
+                <button type="button" id="generate-btn" onclick="startGeneration()" class="kb-heartbeat w-full bg-gradient-to-r from-indigo-600 to-indigo-500 active:from-indigo-700 active:to-indigo-600 text-white font-bold py-4 rounded-xl shadow-lg flex items-center justify-center gap-2 touch-manipulation transform transition active:scale-[0.98]">
+                    <span id="btn-icon">
+                        <svg class="w-5 h-5 text-amber-300 fill-amber-300" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L12 3Z"/><path d="M9.9 14.1 14.1 9.9"/></svg>
+                    </span>
+                    <span id="btn-text">下書きを作成</span>
+                </button>
+
+                <textarea id="review-result" rows="10" 
+                    class="w-full p-4 bg-slate-50 border-2 border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 focus:bg-white transition-colors text-slate-700 text-base resize-none placeholder-slate-300 leading-relaxed"
+                    placeholder="ボタンを押すと、ここに下書きが作成されます。"></textarea>
+            </section>
+
+            <!-- 3. アクション -->
+            <section class="space-y-4 pb-8">
+                <label class="flex items-start gap-3 p-3 rounded-lg bg-slate-50 active:bg-slate-100 cursor-pointer transition-colors border border-transparent">
+                    <input type="checkbox" id="compliance-check" class="mt-0.5 w-5 h-5 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500" onchange="toggleCopyButton()">
+                    <span class="text-xs text-slate-500 leading-tight select-none">
+                        このクチコミは私の実際の体験に基づく内容で、事実と相違ありません。
+                    </span>
+                </label>
+
+                <button type="button" id="copy-btn" onclick="copyAndOpenMap(event)" disabled
+                    class="w-full bg-slate-800 text-slate-400 font-bold py-4 rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed data-[active=true]:bg-amber-500 data-[active=true]:text-white data-[active=true]:shadow-amber-200 data-[active=true]:shadow-lg active:scale-[0.97]">
+                    <svg class="w-5 h-5" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                    <span>コピーしてGoogleマップを開く</span>
+                </button>
+            </section>
+
+            <!-- フッター (ランク表示) -->
+            <footer class="mt-8 text-center px-4 pb-4 border-t border-slate-100 pt-6">
+                <div class="mb-4">
+                    <p class="text-[10px] text-slate-400 leading-relaxed max-w-md mx-auto">
+                        <span class="font-bold text-indigo-400 block mb-1">ポチレビ Mission</span>
+                        素敵なお店を称え、改善を求める利用者の声を正しく届けることで、<br>多くのサービスの品質向上に貢献します。
+                    </p>
+                </div>
+                
+                <!-- ランク表示エリア -->
+                <button onclick="showHistory()" class="group inline-flex items-center gap-2 bg-indigo-50 hover:bg-indigo-100 border border-indigo-100 rounded-full px-4 py-2 transition-all cursor-pointer">
+                    <div id="rank-icon" class="text-2xl filter drop-shadow-sm">🥚</div>
+                    <div class="text-left">
+                        <div class="text-[10px] text-slate-500 font-bold uppercase tracking-wider">現在のランク</div>
+                        <div class="text-sm font-bold text-indigo-700 flex items-center gap-1">
+                            <span id="rank-name">ビギナー</span>
+                            <span class="text-xs text-indigo-400 font-normal ml-1">(作成数: <span id="rank-count">0</span>件)</span>
+                            <svg class="w-3 h-3 text-indigo-300 group-hover:text-indigo-500 transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+                        </div>
+                    </div>
+                </button>
+                <p class="text-[10px] text-slate-300 mt-4">&copy; 2026 PochiRevi</p>
+            </footer>
+        </main>
+    </div>
+
+    <!-- JavaScript Logic -->
+    <script>
+        // --- 1. データセット & ユーティリティ ---
+        const tagsData = {
+            high: {
+                food: ["食材が新鮮", "味がとても好み", "盛り付けが綺麗", "ボリューム満点", "温かい料理が嬉しい", "季節感がある", "こだわりを感じる", "お酒との相性が良い", "デザートまで絶品", "期待以上の味"],
+                service: ["笑顔が素敵", "説明が丁寧", "提供がスムーズ", "気配りが素晴らしい", "歓迎してくれた", "お水のおかわりなど気が利く", "知識が豊富", "ちょうど良い距離感", "子供にも優しい", "見送りが丁寧"],
+                atmosphere: ["居心地が良い", "清潔感がある", "おしゃれな空間", "落ち着いて食事ができる", "景色が綺麗", "音楽のセンスが良い", "デートにぴったり", "活気がある", "トイレも綺麗", "個室でゆっくりできる"]
+            },
+            mid: {
+                food: ["標準的な味", "メニューが豊富", "値段相応の味", "家庭的な味", "懐かしい味", "提供温度は適温", "食べやすい味付け", "量はちょうど良い", "写真通りの見た目", "無難に美味しい"],
+                service: ["一般的な対応", "呼び出しにはすぐ気づいてくれた", "マニュアル通りの接客", "特に問題なし", "スムーズに案内された", "会計はスムーズ", "挨拶はあった", "混雑していたが対応してくれた", "セルフサービス", "普通の接客"],
+                atmosphere: ["入りやすい雰囲気", "賑わっていた", "昔ながらの雰囲気", "カジュアルな内装", "家族連れが多い", "明るい店内", "清掃はされていた", "学生さんが多い", "一人でも入りやすい", "よくあるチェーン店の雰囲気"]
+            },
+            low: {
+                food: ["少し冷めていた", "味付けが濃すぎる", "期待とは違った", "具材が少なかった", "メニュー写真と違う", "鮮度が気になった", "味付けが薄すぎる", "加熱不足が気になった", "コスパは良くない", "もう少し工夫が欲しい"],
+                service: ["提供が遅かった", "注文を間違えられた", "スタッフの私語が気になった", "呼んでも気づかれない", "挨拶がなかった", "説明不足", "忙しそうで対応が雑", "食器を下げるのが早すぎる", "会計で待たされた", "接客態度は改善の余地あり"],
+                atmosphere: ["清掃が行き届いていない", "騒がしかった", "空調が効いていない", "席が狭かった", "照明が暗すぎる", "換気が悪い", "独特の匂いがした", "椅子が座りにくい", "周りの声が気になった", "落ち着けなかった"]
+            }
+        };
+
+        const categoryLabels = {
+            food: { label: '食事', icon: 'utensils' },
+            service: { label: 'サービス', icon: 'smile' },
+            atmosphere: { label: '雰囲気', icon: 'store' }
+        };
+
+        function getTagInfo(tag) {
+            for (const grade of ['high', 'mid', 'low']) {
+                for (const cat of ['food', 'service', 'atmosphere']) {
+                    if (tagsData[grade][cat].includes(tag)) return { grade, cat };
+                }
+            }
+            return null;
+        }
+
+        // --- 2. 状態管理 & ランクシステム ---
+        const RANKS = [
+            { threshold: 10, name: 'レジェンド', icon: '👑' },
+            { threshold: 5, name: 'レビューマスター', icon: '🎖️' },
+            { threshold: 1, name: 'ルーキー', icon: '🔰' },
+            { threshold: 0, name: 'ビギナー', icon: '🥚' }
+        ];
+
+        let state = {
+            shopName: '',
+            ratings: { food: 0, service: 0, atmosphere: 0 },
+            selectedTags: new Set(),
+            items: { food: [''], service: [''], atmosphere: [''] },
+            isDraftGenerated: false
+        };
+
+        document.addEventListener('DOMContentLoaded', () => { 
+            initRatingUI(); 
+            updateRankDisplay(); // 初期表示更新
+        });
+
+        // 履歴管理ロジック
+        function getHistory() {
+            const history = localStorage.getItem('pochirevi_history');
+            return history ? JSON.parse(history) : [];
+        }
+
+        function saveHistory(shopName) {
+            const history = getHistory();
+            const now = new Date();
+            const dateStr = `${now.getFullYear()}/${now.getMonth()+1}/${now.getDate()} ${now.getHours()}:${now.getMinutes().toString().padStart(2, '0')}`;
+            
+            // 最新を先頭に
+            history.unshift({ name: shopName, date: dateStr });
+            localStorage.setItem('pochirevi_history', JSON.stringify(history));
+            updateRankDisplay(); // 保存後に表示更新
+        }
+
+        function updateRankDisplay() {
+            const history = getHistory();
+            const count = history.length;
+            const rank = RANKS.find(r => count >= r.threshold) || RANKS[RANKS.length - 1];
+
+            document.getElementById('rank-icon').textContent = rank.icon;
+            document.getElementById('rank-name').textContent = rank.name;
+            document.getElementById('rank-count').textContent = count;
+        }
+
+        // 履歴モーダル表示
+        function showHistory() {
+            const history = getHistory();
+            const listContainer = document.getElementById('history-list');
+            listContainer.innerHTML = '';
+
+            if (history.length === 0) {
+                listContainer.innerHTML = '<div class="text-center text-slate-400 text-sm py-8">まだ履歴はありません。<br>レビューを作成してランクアップしよう！</div>';
+            } else {
+                history.forEach(item => {
+                    const el = document.createElement('div');
+                    el.className = 'bg-white p-3 rounded-xl border border-slate-100 shadow-sm hover:bg-slate-50 transition-colors cursor-pointer flex justify-between items-center group';
+                    el.onclick = () => window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(item.name)}`, '_blank');
+                    el.innerHTML = `
+                        <div>
+                            <div class="font-bold text-slate-700 group-hover:text-indigo-600 transition-colors">${item.name}</div>
+                            <div class="text-[10px] text-slate-400">${item.date}</div>
+                        </div>
+                        <svg class="w-4 h-4 text-slate-300 group-hover:text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
+                    `;
+                    listContainer.appendChild(el);
+                });
+            }
+
+            document.getElementById('history-modal').classList.remove('hidden');
+            document.getElementById('history-modal').classList.add('flex');
+        }
+
+        function closeHistory() {
+            document.getElementById('history-modal').classList.add('hidden');
+            document.getElementById('history-modal').classList.remove('flex');
+        }
+
+        // --- 画面操作 ---
+        function handleEnter(event) { if (event.key === 'Enter') { event.preventDefault(); document.getElementById('shop-name-input').blur(); startReview(); } }
+
+        function startReview() {
+            const input = document.getElementById('shop-name-input');
+            const name = input.value.trim();
+            if (!name) {
+                input.parentElement.classList.add('ring-2', 'ring-red-400');
+                setTimeout(() => input.parentElement.classList.remove('ring-2', 'ring-red-400'), 500);
+                return;
+            }
+            state.shopName = name;
+            document.getElementById('target-shop-name').textContent = name;
+            document.getElementById('screen-search').style.display = 'none';
+            const createScreen = document.getElementById('screen-create');
+            createScreen.classList.remove('hidden');
+            createScreen.style.display = 'flex';
+            createScreen.classList.add('fade-in');
+            resetForm(); // リセット
+            // 履歴から読み込むのではなく、セッション中はリセット。ランク表示は更新済み
+        }
+
+        function goBack() {
+            if (confirm('検索画面に戻りますか？\n入力内容は消えます。')) {
+                document.getElementById('screen-create').style.display = 'none';
+                document.getElementById('screen-search').style.display = 'flex';
+            }
+        }
+
+        function initRatingUI() {
+            const container = document.getElementById('rating-container');
+            if(!container) return;
+            const categories = [
+                { id: 'food', label: '食事', iconPath: 'M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2s-7 0-8 0M7 2v20M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7' },
+                { id: 'service', label: 'サービス', iconPath: 'M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01M22 12c0 5.523-4.477 10-10 10S2 17.523 2 12 6.477 2 12 2s10 4.477 10 10Z' },
+                { id: 'atmosphere', label: '雰囲気', iconPath: 'm2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7M4 7v15h16V7M9 10a2.5 2.5 0 0 1 5 0' }
+            ];
+
+            categories.forEach(cat => {
+                const wrapper = document.createElement('div');
+                wrapper.className = 'border-b border-slate-100 pb-4 mb-4 last:border-0 last:pb-0 last:mb-0';
+
+                const row = document.createElement('div');
+                row.className = 'flex items-center justify-between py-1';
+                const labelDiv = document.createElement('div');
+                labelDiv.className = 'flex items-center gap-2 text-slate-600 font-medium w-24 flex-shrink-0';
+                labelDiv.innerHTML = `<svg class="w-4 h-4 text-indigo-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${cat.iconPath}"/></svg><span>${cat.label}</span>`;
+                
+                const starsDiv = document.createElement('div');
+                starsDiv.className = 'flex gap-3 sm:gap-2';
+                starsDiv.id = `star-group-${cat.id}`;
+                for (let i = 1; i <= 5; i++) {
+                    const starWrapper = document.createElement('div');
+                    starWrapper.className = 'cursor-pointer p-1 -m-1'; 
+                    starWrapper.onclick = () => handleStarClick(cat.id, i);
+                    starWrapper.innerHTML = `<svg id="star-${cat.id}-${i}" class="w-7 h-7 sm:w-6 sm:h-6 text-slate-300 transition-colors duration-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`;
+                    starsDiv.appendChild(starWrapper);
+                }
+                row.appendChild(labelDiv);
+                row.appendChild(starsDiv);
+                wrapper.appendChild(row);
+
+                // コンテナ（初期は非表示）
+                const contentDiv = document.createElement('div');
+                contentDiv.id = `content-${cat.id}`;
+                contentDiv.className = 'hidden mt-2 transition-all duration-300';
+                
+                // タグエリア
+                const tagsDiv = document.createElement('div');
+                tagsDiv.id = `tags-${cat.id}`;
+                tagsDiv.className = 'flex flex-wrap gap-2 min-h-[0px]';
+                contentDiv.appendChild(tagsDiv);
+
+                // 任意入力エリア
+                const inputArea = document.createElement('div');
+                inputArea.className = 'mt-3 pl-1';
+                
+                inputArea.innerHTML = `
+                    <div id="inputs-${cat.id}" class="space-y-2"></div>
+                    <button type="button" onclick="addInput('${cat.id}')" class="text-xs text-indigo-500 hover:text-indigo-700 font-bold mt-2 flex items-center gap-1">
+                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+                        もう1つ書く
+                    </button>
+                `;
+                
+                contentDiv.appendChild(inputArea);
+                wrapper.appendChild(contentDiv);
+                container.appendChild(wrapper);
+            });
+            ['food', 'service', 'atmosphere'].forEach(cat => renderInputs(cat));
+        }
+
+        function renderInputs(categoryId) {
+            const container = document.getElementById(`inputs-${categoryId}`);
+            if (!container) return;
+            container.innerHTML = '';
+            let placeholderText = "";
+            if (categoryId === 'food') placeholderText = "注文したメニュー (任意)";
+            else if (categoryId === 'service') placeholderText = "その他の印象 (任意)";
+            else if (categoryId === 'atmosphere') placeholderText = "特徴的なインテリア、BGMなど (任意)";
+
+            state.items[categoryId].forEach((item, index) => {
+                const div = document.createElement('div');
+                div.className = 'flex items-center gap-2 animate-fadeIn';
+                div.innerHTML = `
+                    <input type="text" value="${item}" oninput="updateInput('${categoryId}', ${index}, this.value)" placeholder="${placeholderText}" class="flex-grow text-sm bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:outline-none focus:border-indigo-400 focus:bg-white placeholder-slate-400 transition-colors">
+                    ${state.items[categoryId].length > 1 ? `<button type="button" onclick="removeInput('${categoryId}', ${index})" class="text-slate-400 hover:text-red-500"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg></button>` : ''}
+                `;
+                container.appendChild(div);
+            });
+        }
+
+        function addInput(categoryId) { state.items[categoryId].push(''); renderInputs(categoryId); }
+        function removeInput(categoryId, index) { state.items[categoryId].splice(index, 1); renderInputs(categoryId); }
+        function updateInput(categoryId, index, value) { state.items[categoryId][index] = value; }
+
+        function handleStarClick(category, value) {
+            state.ratings[category] = value;
+            updateStarVisuals(category);
+            const content = document.getElementById(`content-${category}`);
+            if (content.classList.contains('hidden')) {
+                content.classList.remove('hidden');
+                content.classList.add('slide-down');
+            }
+            updateTagCloud(category); 
+        }
+
+        function updateStarVisuals(category) {
+            const rating = state.ratings[category];
+            for (let i = 1; i <= 5; i++) {
+                const starSvg = document.getElementById(`star-${category}-${i}`);
+                if (i <= rating) {
+                    starSvg.classList.remove('text-slate-300');
+                    starSvg.classList.add('text-amber-400', 'fill-amber-400');
+                    starSvg.setAttribute('fill', 'currentColor'); 
+                    if(i === rating) {
+                        starSvg.classList.remove('scale-in');
+                        void starSvg.offsetWidth;
+                        starSvg.classList.add('scale-in');
+                    }
+                } else {
+                    starSvg.classList.remove('text-amber-400', 'fill-amber-400', 'scale-in');
+                    starSvg.classList.add('text-slate-300');
+                    starSvg.setAttribute('fill', 'none');
+                }
+            }
+        }
+
+        function updateTagCloud(targetCategory = null) {
+            const categoriesToUpdate = targetCategory ? [targetCategory] : ['food', 'service', 'atmosphere'];
+            categoriesToUpdate.forEach(cat => {
+                const container = document.getElementById(`tags-${cat}`);
+                const score = state.ratings[cat];
+                container.innerHTML = ''; 
+                if (score === 0) return;
+                let grade = 'mid';
+                if (score >= 4) grade = 'high';
+                if (score <= 2) grade = 'low';
+                const tags = tagsData[grade][cat];
+                tags.forEach((text, index) => {
+                    const btn = document.createElement('button');
+                    btn.type = "button";
+                    const isSelected = state.selectedTags.has(text);
+                    btn.className = `text-xs sm:text-sm px-3 py-1.5 rounded-full border transition-all duration-200 animate-fadeIn select-none text-left ${
+                        isSelected 
+                        ? 'bg-indigo-100 border-indigo-500 text-indigo-700 font-bold shadow-sm' 
+                        : 'bg-white border-slate-200 text-slate-600 active:bg-slate-100'
+                    }`;
+                    btn.textContent = text;
+                    btn.onclick = () => toggleTag(text, btn);
+                    btn.style.animationDelay = `${index * 20}ms`;
+                    container.appendChild(btn);
+                });
+            });
+        }
+
+        function toggleTag(text, btnElement) {
+            if (state.selectedTags.has(text)) {
+                state.selectedTags.delete(text);
+                btnElement.className = btnElement.className.replace('bg-indigo-100 border-indigo-500 text-indigo-700 font-bold shadow-sm', 'bg-white border-slate-200 text-slate-600 active:bg-slate-100');
+            } else {
+                state.selectedTags.add(text);
+                btnElement.className = btnElement.className.replace('bg-white border-slate-200 text-slate-600 active:bg-slate-100', 'bg-indigo-100 border-indigo-500 text-indigo-700 font-bold shadow-sm scale-105');
+            }
+            document.getElementById('tag-count').textContent = `${state.selectedTags.size}個`;
+        }
+
+        // --- 文章生成ロジック ---
+        const connectors = {
+            standard: ["また、", "さらに、", "その上、", "加えて、"],
+            emotional: ["しかも！", "さらに✨", "その上！", "なにより、"],
+            expert: ["また、", "特筆すべきは、", "加えて、", "特筆に値するのが、"]
+        };
+        const emotionalEndings = ["！", "✨", "😍", "♪", "😆"];
+        const funBullets = ["😋", "🍽️", "🥢", "✨", "🤤", "💖", "😍", "🥳"];
+        
+        const intros = {
+            standard: [
+                (shop) => `${shop}を利用しました。`,
+                (shop) => `先日、${shop}に行ってきました。`,
+                (shop) => `${shop}での体験を共有します。`,
+                (shop) => `気になっていた${shop}へ訪問しました。`,
+                (shop) => `${shop}を利用させていただきました。`
+            ],
+            emotional: [
+                (shop) => `${shop}に行ってきました！✨`,
+                (shop) => `ずっと行きたかった${shop}へ！😆`,
+                (shop) => `${shop}、最高でした！💖`,
+                (shop) => `${shop}での時間が楽しすぎました！♪`,
+                (shop) => `みんなにおすすめしたい${shop}のレポです！`
+            ],
+            expert: [
+                (shop) => `【${shop}】訪問記。`,
+                (shop) => `${shop}の実地調査報告。`,
+                (shop) => `都内某所、${shop}へ。`,
+                (shop) => `${shop}における顧客体験の記録。`,
+                (shop) => `以前から注目していた${shop}を訪問。`
+            ]
+        };
+
+        const outros = {
+            standard: [
+                "個人的な感想ですが、参考にしていただければ幸いです。",
+                "近くに来た際はまた寄りたいと思います。",
+                "友人にもおすすめできるお店です。",
+                "素敵な時間をありがとうございました。",
+                "また利用させていただきます。"
+            ],
+            emotional: [
+                "このお店に出会えてよかったです！絶対にまたリピートします！😍",
+                "最高の時間をありがとうございました！また行きます！✨",
+                "迷ってるなら絶対行くべき！おすすめですよ〜！😆",
+                "またすぐに行きたくなっちゃいました！💖",
+                "大満足です！ごちそうさまでした！🙏"
+            ],
+            expert: [
+                "全体としてクオリティが高く、満足度の高い時間を過ごすことができた。",
+                "再訪の価値は十分にあると感じた。",
+                "この価格帯では頭一つ抜けた存在と言えるだろう。",
+                "細部にまでこだわりが感じられる、良店であった。",
+                "今後のさらなる進化にも期待したい。"
+            ]
+        };
+
+        function getConnector(style) {
+            const list = connectors[style] || connectors.standard;
+            return list[Math.floor(Math.random() * list.length)];
+        }
+
+        function convertEnding(text, style) {
+            if (text.endsWith("あった")) {
+                const stem = text.slice(0, -3); 
+                if (style === 'standard') return stem + "ありました";
+                if (style === 'emotional') return stem + "あった" + emotionalEndings[Math.floor(Math.random() * emotionalEndings.length)];
+                if (style === 'expert') return stem + "あった。";
+            }
+            if (text.endsWith("く")) {
+                const stem = text.slice(0, -1); 
+                if (style === 'standard') return stem + "きました";
+                if (style === 'emotional') return stem + "いた" + emotionalEndings[Math.floor(Math.random() * emotionalEndings.length)];
+                if (style === 'expert') return stem + "いた。";
+            }
+            if (text.match(/[ぁ-ん]い$/)) {
+                const stem = text.slice(0, -1);
+                if (style === 'standard') return stem + "かったです"; 
+                if (style === 'emotional') return stem + "かった" + emotionalEndings[Math.floor(Math.random() * emotionalEndings.length)];
+                if (style === 'expert') return stem + "かった。"; 
+            }
+            if (text.match(/[ぁ-ん]る$/)) {
+                const stem = text.slice(0, -1);
+                if (style === 'standard') return stem + "ました";
+                if (style === 'emotional') return stem + "ました" + emotionalEndings[Math.floor(Math.random() * emotionalEndings.length)];
+                if (style === 'expert') return stem + "た。";
+            }
+            if (text.match(/[ぁ-ん]た$/)) {
+                if (style === 'standard') return text + "のです";
+                if (style === 'emotional') return text + emotionalEndings[Math.floor(Math.random() * emotionalEndings.length)];
+                if (style === 'expert') return text + "。";
+            }
+            if (style === 'standard') return text + "でした";
+            if (style === 'emotional') return text + "でした" + emotionalEndings[Math.floor(Math.random() * emotionalEndings.length)];
+            if (style === 'expert') return text + "だった。"; 
+            return text;
+        }
+
+        function convertForConnection(text) {
+            if (text.match(/[ぁ-ん]い$/)) return text.slice(0, -1) + "くて、"; 
+            if (text.match(/[ぁ-ん]る$/)) return text.slice(0, -1) + "て、"; 
+            if (text.endsWith("がある")) return text.slice(0, -2) + "あって、";
+            if (text.match(/[ぁ-ん]た$/)) return text + "り、";
+            return text + "で、"; 
+        }
+
+        function startGeneration() {
+            const btn = document.getElementById('generate-btn');
+            const btnText = document.getElementById('btn-text');
+            const btnIcon = document.getElementById('btn-icon');
+            const originalText = btnText.innerText;
+            const originalIcon = btnIcon.innerHTML;
+            btn.disabled = true;
+            btnText.innerText = "文章を構成中...";
+            btnIcon.innerHTML = `<div class="spinner"></div>`;
+            btn.classList.remove('kb-heartbeat');
+
+            setTimeout(() => {
+                generateReviewText();
+                btn.disabled = false;
+                btnText.innerText = originalText;
+                btnIcon.innerHTML = originalIcon;
+                btn.classList.add('kb-heartbeat');
+                const textarea = document.getElementById('review-result');
+                textarea.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                textarea.classList.add('ring-2', 'ring-indigo-300', 'bg-white');
+                setTimeout(() => textarea.classList.remove('ring-2', 'ring-indigo-300'), 500);
+            }, 600);
+        }
+
+        function generateReviewText() {
+            const styleRadio = document.querySelector('input[name="tone"]:checked');
+            const style = styleRadio ? styleRadio.value : 'standard';
+
+            let intro = "";
+            const introList = intros[style] || intros.standard;
+            intro = introList[Math.floor(Math.random() * introList.length)](state.shopName);
+
+            const validMenus = state.items.food.filter(m => m.trim() !== '');
+            let menuSentence = "";
+            if (validMenus.length > 0) {
+                if (validMenus.length >= 3) {
+                    const bullet = style === 'emotional' ? funBullets[Math.floor(Math.random()*funBullets.length)] : "・";
+                    const prefix = style === 'standard' ? "今回注文したメニューは以下の通りです。" : 
+                                   style === 'emotional' ? "これだけ食べちゃいました！😋" : 
+                                   "注文したのは以下の通り。";
+                    menuSentence = `${prefix}\n${validMenus.map(m => `${bullet} ${m}`).join('\n')}\n\n`;
+                } else {
+                    if (style === 'standard') menuSentence = `今回は、${validMenus.join('と')}をいただきました。\n\n`;
+                    else if (style === 'emotional') menuSentence = `${validMenus.join('と')}を食べてきました！😋\n\n`;
+                    else if (style === 'expert') menuSentence = `注文したのは以下の通り。\n${validMenus.map(m => `・${m}`).join('\n')}\n\n`;
+                }
+            }
+
+            let bodyParts = [];
+
+            ['food', 'service', 'atmosphere'].forEach(cat => {
+                const tags = Array.from(state.selectedTags).filter(t => getTagInfo(t)?.cat === cat);
+                const userNotes = state.items[cat].filter(item => item.trim() !== '');
+
+                if (tags.length === 0 && userNotes.length === 0) return;
+
+                let paragraph = "";
+                const totalItems = tags.length + userNotes.length;
+                if (style === 'expert' || totalItems >= 4) { 
+                    const bullet = style === 'emotional' ? funBullets[Math.floor(Math.random()*funBullets.length)] : "・";
+                    let header = "";
+                    if (style === 'expert') header = `${cat === 'food' ? '🍽️' : cat === 'service' ? '💁‍♀️' : '🎵'} ${categoryLabels[cat].label}\n`;
+                    else if (cat === 'food') header = "【食事について】\n";
+                    else if (cat === 'service') header = "【サービスについて】\n";
+                    else if (cat === 'atmosphere') header = "【雰囲気について】\n";
+
+                    paragraph = header;
+                    if (tags.length) paragraph += tags.map(t => `${bullet} ${convertEnding(t, style)}`).join('\n');
+                    if (userNotes.length) paragraph += (tags.length ? '\n' : '') + userNotes.map(n => `${bullet} ${convertEnding(n, style)}`).join('\n');
+                
+                } else {
+                    let combinedSentences = [];
+                    for (let i = 0; i < tags.length; i++) {
+                        if (Math.random() > 0.5 && i + 1 < tags.length) {
+                            const firstPart = convertForConnection(tags[i]); 
+                            const secondPart = convertEnding(tags[i+1], style); 
+                            combinedSentences.push(firstPart + secondPart);
+                            i++; 
+                        } else {
+                            combinedSentences.push(convertEnding(tags[i], style));
+                        }
+                    }
+                    userNotes.forEach(note => combinedSentences.push(convertEnding(note, style)));
+
+                    if (combinedSentences.length > 0) {
+                        paragraph = combinedSentences[0];
+                        for (let i = 1; i < combinedSentences.length; i++) {
+                            const conn = getConnector(style);
+                            const delimiter = (style === 'standard') ? "。" : ""; 
+                            paragraph += delimiter + conn + combinedSentences[i];
+                        }
+                        if (style === 'standard' && !paragraph.endsWith("。")) paragraph += "。";
+                    }
+                }
+                bodyParts.push(paragraph);
+            });
+
+            let outro = "";
+            const outroList = outros[style] || outros.standard;
+            outro = "\n\n" + outroList[Math.floor(Math.random() * outroList.length)];
+
+            let fullText = "";
+            if (menuSentence) fullText += intro + "\n\n" + menuSentence + bodyParts.join('\n\n') + outro;
+            else fullText += intro + "\n\n" + bodyParts.join('\n\n') + outro;
+            
+            if (bodyParts.length === 0 && !menuSentence) {
+                const scores = Object.values(state.ratings).filter(v => v > 0);
+                const avg = scores.length ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1) : 0;
+                fullText = `${intro}\n\n星${avg}です。${outro}`;
+            }
+
+            document.getElementById('review-result').value = fullText.trim();
+        }
+
+        function toggleCopyButton() {
+            const checkbox = document.getElementById('compliance-check');
+            const btn = document.getElementById('copy-btn');
+            btn.disabled = !checkbox.checked;
+            if (checkbox.checked) btn.dataset.active = "true";
+            else btn.dataset.active = "false";
+        }
+
+        function showToast(message) {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = 'bg-slate-800 text-white px-6 py-3 rounded-full shadow-lg flex items-center gap-2 toast-enter';
+            toast.innerHTML = `<svg class="w-5 h-5 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg><span class="font-bold text-sm">${message}</span>`;
+            container.appendChild(toast);
+            requestAnimationFrame(() => { toast.classList.remove('toast-enter'); toast.classList.add('toast-enter-active'); });
+            setTimeout(() => { toast.classList.remove('toast-enter-active'); toast.classList.add('toast-exit-active'); setTimeout(() => toast.remove(), 300); }, 3000);
+        }
+
+        function copyAndOpenMap(e) {
+            if (e) { e.preventDefault(); e.stopPropagation(); }
+            const textarea = document.getElementById('review-result');
+            const text = textarea.value;
+            if (!text) { alert('文章が空です。'); return; }
+            const mapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(state.shopName)}`;
+            
+            saveHistory(state.shopName); // ランクアップ！
+
+            textarea.focus();
+            textarea.setSelectionRange(0, 99999);
+            let copied = false;
+            try { copied = document.execCommand('copy'); } catch (err) {}
+            if (!copied && navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).catch(err => {}); }
+            showToast('素敵なレビューです！コピーしました');
+            setTimeout(() => { window.open(mapUrl, '_blank'); }, 1000); 
+        }
+
+        function resetForm() {
+            state.ratings = { food: 0, service: 0, atmosphere: 0 };
+            state.selectedTags.clear();
+            state.items = { food: [''], service: [''], atmosphere: [''] };
+            document.getElementById('review-result').value = '';
+            document.getElementById('compliance-check').checked = false;
+            document.getElementById('tag-count').textContent = '0個';
+            const standardRadio = document.querySelector('input[name="tone"][value="standard"]');
+            if (standardRadio) standardRadio.checked = true;
+            toggleCopyButton();
+            updateStarVisuals('food');
+            updateStarVisuals('service');
+            updateStarVisuals('atmosphere');
+            document.getElementById('rating-container').innerHTML = '';
+            initRatingUI();
+        }
+    </script>
+</body>
+</html>
